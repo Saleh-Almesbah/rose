@@ -22,12 +22,12 @@ export const CONFIG = {
     { pos: [ 0.02,  0.02,  0.90], face: [ 0.03, 0.62,  0.79], size: 0.74, open: 1.00, petals: 28, color: 'red' },
     { pos: [-0.98,  0.20,  0.20], face: [-0.62, 0.62,  0.50], size: 0.59, open: 0.96, petals: 23, color: 'peach' },
     { pos: [ 1.00,  0.14,  0.22], face: [ 0.64, 0.58,  0.52], size: 0.59, open: 1.00, petals: 23, color: 'hotPink' },
-    { pos: [-0.60,  1.06,  0.12], face: [-0.44, 0.74,  0.54], size: 0.59, open: 1.00, petals: 23, color: 'magenta' },
-    { pos: [ 0.60,  0.98,  0.18], face: [ 0.42, 0.70,  0.60], size: 0.60, open: 0.94, petals: 23, color: 'blush' },
+    { pos: [-0.56,  0.98,  0.14], face: [-0.44, 0.74,  0.54], size: 0.59, open: 1.00, petals: 23, color: 'magenta' },
+    { pos: [ 0.57,  0.92,  0.20], face: [ 0.42, 0.70,  0.60], size: 0.60, open: 0.94, petals: 23, color: 'blush' },
     { pos: [-0.60,  0.40, -0.84], face: [-0.44, 0.62, -0.66], size: 0.61, open: 1.00, petals: 23, color: 'crimson' },
     { pos: [ 0.62,  0.30, -0.82], face: [ 0.46, 0.58, -0.68], size: 0.61, open: 0.96, petals: 23, color: 'rosewood' },
-    { pos: [ 0.04,  1.62, -0.12], face: [ 0.04, 0.98,  0.14], size: 0.50, open: 0.50, petals: 16, color: 'pinkBud' },
-    { pos: [ 0.98,  1.04, -0.44], face: [ 0.46, 0.88, -0.06], size: 0.44, open: 0.44, petals: 14, color: 'redBud' },
+    { pos: [ 0.03,  1.50, -0.12], face: [ 0.04, 0.98,  0.14], size: 0.50, open: 0.50, petals: 16, color: 'pinkBud' },
+    { pos: [ 0.96,  0.98, -0.44], face: [ 0.46, 0.88, -0.06], size: 0.44, open: 0.44, petals: 14, color: 'redBud' },
   ],
 
   // --- Colors ----------------------------------------------------------------

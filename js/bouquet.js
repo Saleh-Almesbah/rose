@@ -29,7 +29,9 @@ const TIMING = {
 export { TIMING };
 
 export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
-  const rnd = random(20);
+  // Two separate dice: `shape` decides petals and leaves, `rnd` decides words.
+  // This way every browser grows exactly the same bouquet.
+  const rnd = random(20), shape = random(7);
   const V3 = THREE.Vector3;
   const hex = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
   const vary = (c, amount) => { const k = 1 + amount * (rnd() - 0.5); return c.map((x) => clamp(x * k)); };
@@ -41,7 +43,10 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
   // An even mix: every word is used once before any is used again.
   let bag = [];
   const nextWord = () => {
-    if (!bag.length) bag = info.map((_, i) => i).sort(() => rnd() - 0.5);
+    if (!bag.length) {
+      bag = info.map((_, i) => i);
+      for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+    }
     return bag.pop();
   };
 
@@ -98,10 +103,10 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     const [deep, mid, light] = CONFIG.palettes[f.color].map(hex);
 
     for (let i = 0; i < f.petals; i++) {
-      const t = i / (f.petals - 1), theta = (i - f.petals + 1) * GOLDEN + 2.7 + r * 1.9, seed = rnd();
+      const t = i / (f.petals - 1), theta = (i - f.petals + 1) * GOLDEN + 2.7 + r * 1.9, seed = shape();
       const o = petalOpen(1, f.open, t);
       const pet = [r, theta, t, seed];
-      const landAt = gather + 0.35 * t + 0.2 * rnd();
+      const landAt = gather + 0.35 * t + 0.2 * shape();
       PG.iPet.push(...pet); PG.iGrow.push(landAt + 0.8, 1.3);
 
       // Arc length from base to tip, so rows are evenly spaced on the real curve.
@@ -143,7 +148,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
       }
       };
       fillPetal(P, hBase, true);
-      if (CONFIG.underlayer && quality.name !== 'low' && t > 0.35) fillPetal(PU, hBase * 0.5, false);
+      if (CONFIG.underlayer && t > 0.35) fillPetal(PU, hBase * 0.5, false);
       for (const [u, v] of [[0, 1], [-1, 1], [1, 1], [0, 0.6]]) {
         tmp.set(...petalPoint(u, v, theta, t, seed, o)).applyMatrix4(M);
         extent.push([Math.hypot(tmp.x, tmp.z), tmp.y]);
@@ -160,7 +165,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     const p3 = f._base.clone().addScaledVector(f._up, 0.04 * f.size);
     const p2 = f._base.clone().addScaledVector(f._up, -0.75); p2.x *= 0.62; p2.z *= 0.62;
     const p1 = new V3(d.x * 0.10, TIE + 0.45, d.z * 0.10);
-    const p0 = new V3(-d.x * 0.34 + 0.05 * (rnd() - 0.5), TIE - 0.88 - 0.22 * rnd(), -d.z * 0.34);
+    const p0 = new V3(-d.x * 0.34 + 0.05 * (shape() - 0.5), TIE - 0.80 - 0.22 * shape(), -d.z * 0.34);
     const c = [p0, p1, p2, p3]; stems.push(...c);
     const curve = new THREE.CubicBezierCurve3(...c);
     f._curve = curve;
@@ -190,7 +195,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     dir = dir.clone().normalize();
     normal = normal.clone().addScaledVector(dir, -normal.dot(dir)).normalize();
     const B = [base.x, base.y, base.z, length], D = [dir.x, dir.y, dir.z, halfWidth], N = [normal.x, normal.y, normal.z, droop];
-    const g = CONFIG.greens[Math.floor(rnd() * CONFIG.greens.length)].map(hex);
+    const g = CONFIG.greens[Math.floor(shape() * CONFIG.greens.length)].map(hex);
     LG.iB.push(...B); LG.iD.push(...D); LG.iN.push(...N); LG.iGrow.push(landAt + 0.8, 1.3);
     // Rows run along the leaf: a midrib, then lines beside it, like veins.
     const h = wordH * sizeBoost, rows = Math.max(1, Math.round(halfWidth / (h * 0.8 / density)));
@@ -232,14 +237,26 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     [-1.02, 0.66, 0.18, 0.42, 0.26, 0.10],  // under the collar
     [ 1.02, 0.56, 0.17, 1.10, 0.10, 0.22],  // near the top
   ];
+  const hitsFlower = (base, dir, n, len, droop) => [0.35, 0.6, 0.8, 1].some((v) => {
+    const p = base.clone().addScaledVector(dir, len * v).addScaledVector(n, -droop * len * v * v);
+    return flowers.some((f) => p.distanceTo(new V3(...f.pos)) < f.size * (f.open < 0.7 ? 0.75 : 1.12));
+  });
   if (flowers.length > 1) for (let k = 0; k < CONFIG.leaves; k++) {
-    const [y, len, wide, lift, droop, off] = GROUPS[[0, 1, 0, 2, 0, 3, 1][k % 7]];
-    const a = k * GOLDEN + 0.42;
-    const out = new V3(Math.sin(a), 0, Math.cos(a));
-    const base = out.clone().multiplyScalar(off).setY(y + 0.16 * (rnd() - 0.5));
-    const dir = out.clone().add(new V3(0, lift + 0.2 * (rnd() - 0.5), 0));
-    const n = new V3(0, 1, 0).addScaledVector(out, 0.35 - 0.5 * lift);
-    addLeaf(base, dir, n, len * mix(0.9, 1.1, rnd()), wide, droop, 0.074, TIMING.leaves + 0.7 * rnd());
+    const [y, length, wide, lift, droop, off] = GROUPS[[0, 1, 0, 2, 0, 3, 1][k % 7]];
+    // Try a few directions until the leaf does not cut through a flower.
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const a = k * GOLDEN + 0.42 + attempt * 0.55;
+      if (y > 0 && Math.abs(Math.sin(a)) < 0.45) continue; // pointing straight at us it is just a blob
+      const out = new V3(Math.sin(a), 0, Math.cos(a));
+      const base = out.clone().multiplyScalar(off).setY(y + 0.16 * (shape() - 0.5));
+      const dir = out.clone().add(new V3(0, lift + 0.2 * (shape() - 0.5), 0)).normalize();
+      const n = new V3(0, 1, 0).addScaledVector(out, 0.35 - 0.5 * lift);
+      n.addScaledVector(dir, -n.dot(dir)).normalize();
+      const len = length * mix(0.9, 1.1, shape());
+      if (hitsFlower(base, dir, n, len, droop)) continue;
+      addLeaf(base, dir, n, len, wide, droop, 0.074, TIMING.leaves + 0.7 * shape());
+      break;
+    }
   }
 
   // ------------------------------------------------------- turn into meshes --
@@ -271,7 +288,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     }
     g.instanceCount = count;
     const m = new THREE.Mesh(g, material);
-    m.frustumCulled = false; m.renderOrder = order; m.userData.count = count;
+    m.frustumCulled = false; m.renderOrder = order; m.userData.count = count; m.userData.under = false;
     group.add(m);
     return m;
   }
@@ -286,12 +303,13 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
   const sheet = new THREE.PlaneGeometry(2, 1, 18, 18).translate(0, 0.5, 0);
   const tube = new THREE.PlaneGeometry(2, 1, 8, 24).translate(0, 0.5, 0);
 
-  for (const [type, words, ghosts, shape] of [['petal', P, PG, sheet], ['leaf', L, LG, sheet], ['stem', T, TG, tube]]) {
+  for (const [type, words, ghosts, grid] of [['petal', P, PG, sheet], ['leaf', L, LG, sheet], ['stem', T, TG, tube]]) {
     if (!words.iUV.length) continue;
-    mesh(shape, ghosts, material(SH.ghostVertex(type), SH.ghostFragment, uniforms, { colorWrite: false, depthWrite: true, transparent: true }), 0, false);
+    mesh(grid, ghosts, material(SH.ghostVertex(type), SH.ghostFragment, uniforms, { colorWrite: false, depthWrite: true, transparent: true }), 0, false);
     wordMeshes.push(mesh(card, words, material(SH.wordVertex(type), SH.wordFragment, uniforms, GLOW), 2, true));
   }
   if (PU.iUV.length) wordMeshes.push(mesh(smallCard, PU, material(SH.wordVertex('petal', true), SH.wordFragment, uniforms, GLOW), 2, true));
+  if (PU.iUV.length) wordMeshes[wordMeshes.length - 1].userData.under = true;
   const totalWords = wordMeshes.reduce((n, m) => n + m.userData.count, 0);
 
   // --------------------------------------------------------------- infinity --

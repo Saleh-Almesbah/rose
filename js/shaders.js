@@ -54,7 +54,7 @@ const SHADE = {
     float hem = smoothstep(mix(0.90, 0.84, t), 1.0, v) + 0.7 * smoothstep(0.78, 1.0, au) * v;
     float k = ao * (0.26 + 0.84 * light) * mix(0.72, 1.0, smoothstep(0.0, 0.6, t)) * mix(0.82, 1.12, iPet.w);
     k += 0.30 * min(hem, 1.0) * (0.35 + 0.65 * light) * mix(1.35, 1.0, t);
-    k += 0.12 * rim * ao;`,
+    k = k * 1.12 + 0.16 * rim * ao;`,
   leaf: /* glsl */`
     float edge = abs(q.x);
     float k = (0.16 + 0.44 * light) * mix(0.45, 1.0, smoothstep(0.0, 0.5, q.y))
@@ -140,7 +140,7 @@ void main(){
   float stream = smoothstep(0.30, 0.95, e) * mix(0.55, 1.0, smoothstep(0.8, 1.0, e));
   float drift = smoothstep(0.4 + 1.1 * iRnd.w, 1.4 + 1.1 * iRnd.w, uIntro) * mix(0.22, 1.0, far);
   float appear = mix(stream, mix(drift, 1.0, e), isEarly);
-  vCol = col * appear * ${under ? '(0.62 * smoothstep(0.7, 1.0, e))' : '1.0'};
+  vCol = col * appear * ${under ? '(0.78 * smoothstep(0.7, 1.0, e))' : '1.0'};
   vGlow = (1.0 + 0.6 * uPulse) * mix(1.15, 1.0, e);
 }`;
 

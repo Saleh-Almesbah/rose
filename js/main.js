@@ -30,7 +30,7 @@ function pickQuality() {
   const forced = params.get('quality');
   const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 4;
   const weak = forced ? forced === 'low' : cores <= 2 || memory <= 2;
-  return weak ? { name: 'low', density: 0.72, glow: 0.8, dpr: 1.5, antialias: false }
+  return weak ? { name: 'low', density: 0.8, glow: 1, dpr: 1.5, antialias: false }
     : { name: 'high', density: 1, glow: 1, dpr: CONFIG.maxPixelRatio, antialias: true };
 }
 
@@ -108,6 +108,9 @@ async function start() {
   // ---------------------------------------------------------------- timeline --
   let intro = reduced.matches ? TIMING.end + 1 : 0, idle = 0, fade = reduced.matches ? 0 : 1, replaying = 0;
   function replay() { if (!replaying) replaying = 0.45; }
+  // During the opening the bouquet turns slowly TOWARD you, so the hero rose faces
+  // you when it blooms. Idle rotation only starts after that.
+  const turnIn = () => reduced.matches ? 0 : 0.75 * (1 - smooth(1, 8.2, intro));
   const controls = createControls(stage, CONFIG, replay);
 
   function apply() {
@@ -122,14 +125,14 @@ async function start() {
     U.uSway.value = CONFIG.sway * (reduced.matches ? 0.15 : 1) * smooth(5, 9, intro);
     infU.uFade.value = CONFIG.infinityBrightness * (reduced.matches ? fade : 1);
 
-    const s = controls.state;
+    const s = controls.state, yaw = s.yaw + turnIn();
     const zoomedIn = smooth(1, CONFIG.zoomIn, s.zoom);
     // Zooming in glides toward the flowers rather than the stems.
     const y = shown.y + (0.42 - shown.y) * smooth(0, 0.7, zoomedIn);
     const d = Math.max(shown.dist * s.zoom, 2.75);
-    camera.position.set(Math.sin(s.yaw) * Math.cos(s.pitch) * d, y + Math.sin(s.pitch) * d, Math.cos(s.yaw) * Math.cos(s.pitch) * d);
+    camera.position.set(Math.sin(yaw) * Math.cos(s.pitch) * d, y + Math.sin(s.pitch) * d, Math.cos(yaw) * Math.cos(s.pitch) * d);
     camera.lookAt(0, y, 0);
-    infU.uYaw.value = s.yaw; infU.uPitch.value = s.pitch - CONFIG.startTilt; infU.uZoom.value = 1 / s.zoom;
+    infU.uYaw.value = yaw; infU.uPitch.value = s.pitch - CONFIG.startTilt; infU.uZoom.value = 1 / s.zoom;
   }
   function draw() {
     if (lost || !shown) return;
@@ -140,14 +143,18 @@ async function start() {
     idle += dt;
     if (replaying) {
       replaying = Math.max(0, replaying - dt); fade = replaying / 0.45;
-      if (!replaying) { intro = reduced.matches ? TIMING.end + 1 : 0; fade = reduced.matches ? 0 : 1; }
+      if (!replaying) {
+        const { state, goal } = controls, front = Math.round(goal.yaw / (2 * Math.PI)) * 2 * Math.PI;
+        state.yaw = goal.yaw = front; state.pitch = goal.pitch = CONFIG.startTilt; state.zoom = goal.zoom = 1;
+        intro = reduced.matches ? TIMING.end + 1 : 0; fade = reduced.matches ? 0 : 1;
+      }
     } else {
       intro += dt * CONFIG.introSpeed;
       if (fade < 1) fade = Math.min(1, fade + dt / 1.2);
     }
     const k = 1 - Math.exp(-dt * 6);
     shown.dist += (fit.dist - shown.dist) * k; shown.y += (fit.y - shown.y) * k;
-    controls.update(dt, !reduced.matches);
+    controls.update(dt, reduced.matches ? 0 : smooth(8.6, 11, intro));
   }
 
   // --------------------------------------------------------------- main loop --
@@ -183,9 +190,13 @@ async function start() {
       pixelRatio = Math.max(CONFIG.minPixelRatio, pixelRatio - 0.3); resize(true);
       undo = () => { pixelRatio = old; resize(true); };
     } else if (typical > 0.036) {
-      const more = bouquet.wordMeshes.some((m) => m.geometry.instanceCount > m.userData.count * 0.62);
-      if (!more) { settled = true; return; }
-      for (const m of bouquet.wordMeshes) m.geometry.instanceCount = Math.floor(m.geometry.instanceCount * 0.88);
+      // The dim underlayer goes first; the main words only thin out a little, so
+      // the petals never get holes.
+      const [under, main] = [true, false].map((u) => bouquet.wordMeshes.filter((m) => m.userData.under === u));
+      const share = (list) => list.length ? list[0].geometry.instanceCount / list[0].userData.count : 0;
+      const [list, k] = share(under) > 0.4 ? [under, 0.7] : share(main) > 0.86 ? [main, 0.93] : [null];
+      if (!list) { settled = true; return; }
+      for (const m of list) m.geometry.instanceCount = Math.floor(m.geometry.instanceCount * k);
       U.uGlow.value *= 0.95;
     } else settled = true;
   }
@@ -216,13 +227,13 @@ async function start() {
   // Used by the automated screenshots. Harmless otherwise.
   window.__bouquet = {
     words: bouquet.totalWords, quality: quality.name, renderer: () => renderer, controls, U,
-    info: () => ({ intro, idle, pixelRatio, fit, settled, lost, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+    info: () => ({ intro, idle, replaying, pixelRatio, fit, settled, lost, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     seek(t, view = {}) {
       sleep(); intro = t; idle = view.idle ?? t; fade = 1; replaying = 0; shown = { ...fit };
       for (const o of [controls.state, controls.goal]) Object.assign(o, { yaw: view.yaw ?? 0, pitch: view.pitch ?? CONFIG.startTilt, zoom: view.zoom ?? 1 });
       draw(); renderer.getContext().finish();
     },
-    play: wake, replay,
+    play() { params.delete('manual'); wake(); }, replay,
   };
 }
 

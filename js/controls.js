@@ -12,7 +12,7 @@ export function createControls(el, CONFIG, onDoubleTap) {
   const spread = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const down = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (!pointers.size) { moved = 0; multi = false; downAt = performance.now(); }
+    if (!pointers.size) { moved = 0; multi = false; downAt = e.timeStamp; }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { el.setPointerCapture(e.pointerId); } catch { /* fine */ }
     velocity = 0;
@@ -36,7 +36,7 @@ export function createControls(el, CONFIG, onDoubleTap) {
     if (!pointers.delete(e.pointerId)) return;
     lastTouch = clock;
     if (pointers.size) return;
-    const now = performance.now();
+    const now = e.timeStamp; // when the finger moved, not when a busy phone got around to it
     if (e.type === 'pointerup' && !multi && moved < 14 && now - downAt < 350) {
       if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 48) {
         lastTap = null; onDoubleTap();
@@ -68,7 +68,7 @@ export function createControls(el, CONFIG, onDoubleTap) {
       const idle = !pointers.size && clock - lastTouch > CONFIG.resumeRotationAfter;
       spin += ((idle ? 1 : 0) - spin) * (1 - Math.exp(-dt * (idle ? 1.2 : 12)));
       if (!pointers.size) { goal.yaw += velocity * dt; velocity *= Math.exp(-dt * 3.2); }
-      if (autoRotate) goal.yaw -= CONFIG.rotateSpeed * spin * dt;
+      goal.yaw -= CONFIG.rotateSpeed * spin * autoRotate * dt;   // autoRotate: 0..1
       const k = 1 - Math.exp(-dt * 11);
       state.yaw += (goal.yaw - state.yaw) * k;
       state.pitch += (goal.pitch - state.pitch) * k;
