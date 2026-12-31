@@ -86,4 +86,11 @@ vec3 stemPoint(float s, float ang, float rad, vec3 a, vec3 b, vec3 c, vec3 d){
 }
 `;
 
+/** A point on a leaf. The same math as leafPoint in the GLSL above. */
+export function leafPoint(u, v, B, D, N) {
+  const w = D[3] * leafWidth(v), lift = 0.34 * Math.abs(u) * w - N[3] * B[3] * v * v + 0.05 * D[3] * Math.sin(v * 17) * u * u;
+  const X = [D[1] * N[2] - D[2] * N[1], D[2] * N[0] - D[0] * N[2], D[0] * N[1] - D[1] * N[0]];
+  return [0, 1, 2].map((i) => B[i] + D[i] * B[3] * v + X[i] * u * w + N[i] * lift);
+}
+
 export const leafWidth = (v) => Math.pow(Math.max(Math.sin(Math.PI * Math.pow(clamp(v), 0.78)), 0), 0.85);

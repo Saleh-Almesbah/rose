@@ -1,6 +1,6 @@
 // Lays out every word: which petal, leaf or stem it sits on, how big it is,
 // what color it is and when it lands.
-import { petalOpen, petalPoint, leafWidth } from './shapes.js';
+import { petalOpen, petalPoint, leafPoint, leafWidth } from './shapes.js';
 import * as SH from './shaders.js';
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -64,26 +64,58 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     return [Math.sin(a) * r, y + 0.25 * (rnd() - 0.5), Math.cos(a) * r];
   };
 
-  /** Fill one row with words. lengths[] is the arc length table across the row. */
-  function fillRow(length, height, emit) {
-    const gap = height * 0.13;
-    const row = []; let used = 0;
-    while (row.length < 40) {
-      const id = nextWord(), w = info[id].width * height;
-      if (used + w > length * (row.length ? 1.06 : 9)) { bag.push(id); break; }
-      row.push([id, w]); used += w + gap;
+  /**
+   * Fill one row on a curved surface with words. NO WORD IS EVER STRETCHED: where
+   * there is less room the words get smaller, and where there is more room there
+   * are simply more words.
+   *   S(a, b)    a point on the surface. The row runs along a, at a fixed b.
+   *   sizeAt(q)  word height, given how much room there is across the row
+   *   emit(a, id, h, ax, ay)  ax, ay: the step in (a, b) that moves exactly one
+   *              card width along the row, and one card height straight up from it
+   */
+  function fillRow(S, b, from, to, sizeAt, emit) {
+    const N = 16, e = 0.01, at = [], arc = [0], room = [];
+    for (let j = 0; j <= N; j++) {
+      const a = mix(from, to, j / N), p = S(a, b);
+      if (j) arc.push(arc[j - 1] + dist(p, at[j - 1]));
+      at.push(p); room.push(sizeAt(frame(S, a, b, e).q));
     }
-    if (!row.length) return;
-    used -= gap;
-    // Stretch or squeeze the whole row slightly so it always reaches both edges.
-    const fit = clamp(length / used, 0.62, 1.18);
-    let x = (length - used * fit) / 2;
-    for (const [id, w] of row) { emit(x + (w * fit) / 2, id, fit); x += (w + gap) * fit; }
+    const length = arc[N];
+    const lookup = (x) => { let j = 1; while (j < N && arc[j] < x) j++; return j - 1 + clamp((x - arc[j - 1]) / Math.max(arc[j] - arc[j - 1], 1e-9)); };
+    const sizeNear = (x) => { const k = lookup(x), j = Math.min(N - 1, k | 0); return mix(room[j], room[j + 1], k - j); };
+    const GAP = 0.13, row = []; let used = 0;
+    while (row.length < 200) {
+      const id = nextWord();
+      let h = sizeNear(used); h = sizeNear(used + info[id].width * h / 2);
+      const w = info[id].width * h, over = used + w - length;
+      // Take one more word if that lands closer to the edge than stopping here.
+      if (over > 0 && row.length && over > length - (used - GAP * h)) { bag.push(id); break; }
+      row.push([id, w, h]); used += w + GAP * h;
+      if (over > 0) break;
+    }
+    used -= GAP * row[row.length - 1][2];
+    // The whole row grows or shrinks a touch, width and height together. What is
+    // still missing after that goes into the spaces between the words.
+    const scale = clamp(length / used, 0.4, 1.12), spare = Math.max(0, length - used * scale) / row.length;
+    let x = spare / 2;
+    for (const [id, w0, h0] of row) {
+      const w = w0 * scale, h = h0 * scale, a = mix(from, to, lookup(x + w / 2) / N), f = frame(S, a, b, e);
+      const W = info[id].cellW * h, H = info[id].cellH * h;
+      emit(a, id, h, [W / f.along, 0], [-H * f.lean / (f.q * f.along), H / f.q]);
+      x += w + GAP * h + spare;
+    }
+  }
+  /** Local directions on a surface: speed along a, and b split into sideways lean and true "up". */
+  function frame(S, a, b, e) {
+    const d = (p, q) => p.map((v, i) => (v - q[i]) / (2 * e));
+    const A = d(S(a + e, b), S(a - e, b)), B = d(S(a, b + e), S(a, b - e));
+    const along = Math.max(Math.hypot(...A), 1e-6), lean = (A[0] * B[0] + A[1] * B[1] + A[2] * B[2]) / along;
+    return { along, lean, q: Math.max(Math.hypot(...B.map((v, i) => v - lean * A[i] / along)), 1e-6) };
   }
 
   // ---------------------------------------------------------------- flowers --
-  const P = { iUV: [], iPet: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
-  const PU = { iUV: [], iPet: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] }; // the dim underlayer
+  const P = { iUV: [], iAY: [], iPet: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
+  const PU = { iUV: [], iAY: [], iPet: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] }; // the dim underlayer
   const PG = { iPet: [], iGrow: [] };
   const roseMatrices = [], roseState = [], extent = [];
   const petals = [], petalColors = []; // for life.js: where loose petals come from
@@ -120,7 +152,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
       const total = arc[N];
       const vMin = mix(0.42, 0.05, smooth(0.1, 0.6, t));
 
-      const hBase = sizeBoost * mix(0.044, 0.092, smooth(0.3, 0.95, t)) * (r ? 1 : 1.12) / f.size;
+      const hBase = sizeBoost * mix(0.040, 0.077, smooth(0.3, 0.95, t)) * (r ? 1 : 1.12) / f.size;
       const fillPetal = (P, hBase, hem) => {
       let s = total, first = hem;
       while (true) {
@@ -128,19 +160,10 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
         const sc = s - h * 0.46;
         const v = vAt(sc);
         if (sc < 0 || v < vMin) break;
-        const M2 = 20, across = [0]; let prev = petalPoint(-0.98, v, theta, t, seed, o);
-        for (let j = 1; j <= M2; j++) {
-          const p = petalPoint(-0.98 + 1.96 * j / M2, v, theta, t, seed, o);
-          across.push(across[j - 1] + dist(prev, p)); prev = p;
-        }
-        const width = across[M2];
-        const uAt = (x) => { let j = 1; while (j < M2 && across[j] < x) j++; return -0.98 + 1.96 * (j - 1 + clamp((x - across[j - 1]) / (across[j] - across[j - 1]))) / M2; };
-        fillRow(width, h, (x, id, fit) => {
-          const u = uAt(x);
-          const e = 0.02;
-          const gu = dist(petalPoint(u - e, v, theta, t, seed, o), petalPoint(u + e, v, theta, t, seed, o)) / (2 * e);
-          const gv = dist(petalPoint(u, v - e, theta, t, seed, o), petalPoint(u, v + e, theta, t, seed, o)) / (2 * e);
-          P.iUV.push(u, v, info[id].cellW * h * fit / gu, info[id].cellH * h / gv);
+        const S = (u, v) => petalPoint(u, v, theta, t, seed, o), middle = frame(S, 0, v, 0.01).q;
+        const sizeAt = (q) => h * clamp(q / middle, 0.45, 1.35);
+        fillRow(S, v, -0.98, 0.98, sizeAt, (u, id, hh, ax, ay) => {
+          P.iUV.push(u, v, ...ax); P.iAY.push(...ay);
           P.iPet.push(...pet);
           const first = rnd(); P.iRnd.push(first, id, landAt + 0.35 * v + 0.45 * rnd(), rnd());
           P.iStart.push(...scatter(first < EARLY));
@@ -151,7 +174,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
       }
       };
       fillPetal(P, hBase, true);
-      if (CONFIG.underlayer && t > 0.35) fillPetal(PU, hBase * 0.5, false);
+      if (CONFIG.underlayer && t > 0.35) fillPetal(PU, hBase * 0.56, false);
       for (const [u, v] of [[0, 1], [-1, 1], [1, 1], [0, 0.6]]) {
         tmp.set(...petalPoint(u, v, theta, t, seed, o)).applyMatrix4(M);
         extent.push([Math.hypot(tmp.x, tmp.z), tmp.y]);
@@ -161,7 +184,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
 
   // ------------------------------------------------------------------ stems --
   const stems = [];
-  const T = { iUV: [], iStem: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
+  const T = { iUV: [], iAY: [], iStem: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
   const TG = { iStem: [], iGrow: [] };
   flowers.forEach((f, r) => {
     const d = new V3(f.pos[0], 0, f.pos[2]);
@@ -175,13 +198,14 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     const length = curve.getLength(), rad = 0.048 + 0.014 * f.size;
     TG.iStem.push(r, rad); TG.iGrow.push(TIMING.stems + 0.7, 2.2);
     const g = CONFIG.greens[r % CONFIG.greens.length].map(hex);
-    const cols = 4, h = 0.090 * sizeBoost;
+    const cols = 6, h = 0.066 * sizeBoost;
     for (let k = 0; k < cols; k++) {
-      fillRow(length, h, (x, id, fit) => {
+      const S = (x, y) => [x * length, y * rad, 0];  // a stem rolled out flat
+      fillRow(S, 0, 0, 1, () => h, (x, id, hh) => {
         // Bezier parameter is not evenly spaced, so convert distance to it.
-        const s = curve.getUtoTmapping(clamp(x / length), undefined);
-        const speed = curveSpeed(c, s);
-        T.iUV.push(s, (k / cols) * Math.PI * 2 + 0.3 * r, info[id].cellW * h * fit / speed, info[id].cellH * h / rad);
+        const s = curve.getUtoTmapping(clamp(x), undefined);
+        const speed = curveSpeed(c, s), thick = rad * mix(0.82, 1.12, s);
+        T.iUV.push(s, (k / cols) * Math.PI * 2 + 0.3 * r, info[id].cellW * hh / speed, 0); T.iAY.push(0, info[id].cellH * hh / thick);
         T.iStem.push(r, rad);
         const first = rnd(); T.iRnd.push(first, id, TIMING.stems + 1.25 * s + 0.3 * rnd(), rnd());
         T.iStart.push(...scatter(first < EARLY));
@@ -192,7 +216,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
   });
 
   // ------------------------------------------------- leaves and small sepals --
-  const L = { iUV: [], iB: [], iD: [], iN: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
+  const L = { iUV: [], iAY: [], iB: [], iD: [], iN: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
   const LG = { iB: [], iD: [], iN: [], iGrow: [] };
   function addLeaf(base, dir, normal, length, halfWidth, droop, wordH, landAt) {
     dir = dir.clone().normalize();
@@ -202,17 +226,19 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     LG.iB.push(...B); LG.iD.push(...D); LG.iN.push(...N); LG.iGrow.push(landAt + 0.8, 1.3);
     // Rows run along the leaf: a midrib, then lines beside it, like veins.
     const h = wordH * sizeBoost, rows = Math.max(1, Math.round(halfWidth / (h * 0.8 / density)));
+    const step = 1 / (rows + 0.35), S = (v, u) => leafPoint(u, v, B, D, N);
     for (let k = -rows; k <= rows; k++) {
-      const u = (k / (rows + 0.35)), au = Math.abs(u);
+      const u = k * step;
+      // The rows run together toward the tip, so the words get smaller there.
+      const sizeAt = (q) => Math.min(h, q * step * 1.25 / density);
       // Only where the leaf is wide enough for the row to sit inside its outline.
-      let a = 0.03, b = 0.985;
-      const need = 0.16 + 0.30 * au;
-      while (leafWidth(a) < need && a < 0.5) a += 0.01;
-      while (leafWidth(b) < need && b > 0.5) b -= 0.01;
-      fillRow((b - a) * length, h * mix(1, 0.8, au), (x, id, fit) => {
-        const v = a + x / length, w = halfWidth * leafWidth(v), hh = h * mix(1, 0.8, au);
+      let a = 0.03, b = 0.995;
+      const roomy = (v) => halfWidth * leafWidth(v) * step * 1.25 / density > h * 0.2;
+      while (!roomy(a) && a < 0.5) a += 0.01;
+      while (!roomy(b) && b > 0.5) b -= 0.005;
+      fillRow(S, u, a, b, sizeAt, (v, id, hh, ax, ay) => {
         // Rotated a quarter turn relative to petals: text runs along the leaf.
-        L.iUV.push(u, v, info[id].cellH * hh / Math.max(w, 0.02), info[id].cellW * hh * fit / length);
+        L.iUV.push(u, v, ax[1], ax[0]); L.iAY.push(ay[1], ay[0]);
         L.iB.push(...B); L.iD.push(...D); L.iN.push(...N);
         const first = rnd(); L.iRnd.push(first, id, landAt + 0.5 * v + 0.35 * rnd(), rnd());
         L.iStart.push(...scatter(first < EARLY));
@@ -229,7 +255,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
       const bud = f.open < 0.7;
       const dir = out.clone().addScaledVector(up, bud ? 0.75 : 0.10);
       const n = up.clone().addScaledVector(out, bud ? -0.8 : 0);
-      addLeaf(f._base.clone().addScaledVector(out, 0.03 * f.size), dir, n, f.size * (bud ? 0.62 : 0.60), f.size * 0.13, bud ? -0.16 : 0.45, 0.052, TIMING.leaves + 0.5);
+      addLeaf(f._base.clone().addScaledVector(out, 0.03 * f.size), dir, n, f.size * (bud ? 0.62 : 0.60), f.size * 0.13, bud ? -0.16 : 0.45, 0.042, TIMING.leaves + 0.5);
     }
   });
   // Leaves in four groups, from the collar under the flowers down to the stems.
@@ -257,7 +283,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
       n.addScaledVector(dir, -n.dot(dir)).normalize();
       const len = length * mix(0.9, 1.1, shape());
       if (hitsFlower(base, dir, n, len, droop)) continue;
-      addLeaf(base, dir, n, len, wide, droop, 0.074, TIMING.leaves + 0.7 * shape());
+      addLeaf(base, dir, n, len, wide, droop, 0.056, TIMING.leaves + 0.7 * shape());
       break;
     }
   }
@@ -274,7 +300,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     uFlight: { value: TIMING.flight }, uAtlas: { value: atlas.texture },
     uGlow: { value: CONFIG.glow * quality.glow }, uBright: { value: CONFIG.brightness }, uPush: { value: 0.014 },
   };
-  const SIZES = { iUV: 4, iPet: 4, iRnd: 4, iStart: 3, iC0: 3, iC1: 3, iC2: 3, iStem: 2, iB: 4, iD: 4, iN: 4, iGrow: 2, iInf: 4 };
+  const SIZES = { iUV: 4, iAY: 2, iPet: 4, iRnd: 4, iStart: 3, iC0: 3, iC1: 3, iC2: 3, iStem: 2, iB: 4, iD: 4, iN: 4, iGrow: 2, iInf: 4 };
   const group = new THREE.Group();
   const wordMeshes = [];
 
@@ -302,15 +328,16 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     transparent: true, depthWrite: false, depthTest: true,
     blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   };
-  const card = new THREE.PlaneGeometry(1, 1, 6, 2);
-  const smallCard = new THREE.PlaneGeometry(1, 1, 2, 1);
+  const card = new THREE.PlaneGeometry(1, 1, 4, 1);
+  const smallCard = new THREE.PlaneGeometry(1, 1, 1, 1);
+  const roundCard = new THREE.PlaneGeometry(1, 1, 3, 5); // wraps around the thin stems
   const sheet = new THREE.PlaneGeometry(2, 1, 18, 18).translate(0, 0.5, 0);
   const tube = new THREE.PlaneGeometry(2, 1, 8, 24).translate(0, 0.5, 0);
 
   for (const [type, words, ghosts, grid] of [['petal', P, PG, sheet], ['leaf', L, LG, sheet], ['stem', T, TG, tube]]) {
     if (!words.iUV.length) continue;
     mesh(grid, ghosts, material(SH.ghostVertex(type), SH.ghostFragment, uniforms, { colorWrite: false, depthWrite: true, transparent: true }), 0, false);
-    wordMeshes.push(mesh(card, words, material(SH.wordVertex(type), SH.wordFragment, uniforms, GLOW), 2, true));
+    wordMeshes.push(mesh(type === 'stem' ? roundCard : card, words, material(SH.wordVertex(type), SH.wordFragment, uniforms, GLOW), 2, true));
   }
   if (PU.iUV.length) wordMeshes.push(mesh(smallCard, PU, material(SH.wordVertex('petal', true), SH.wordFragment, uniforms, GLOW), 2, true));
   if (PU.iUV.length) wordMeshes[wordMeshes.length - 1].userData.under = true;

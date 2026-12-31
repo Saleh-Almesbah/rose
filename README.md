@@ -19,4 +19,5 @@ A one-page 3D bouquet made of words. Plain static files, no build step.
 | `vendor/three/` | Three.js 0.188.0, minified with esbuild (MIT license) |
 | `assets/fonts/` | El Messiri Bold (SIL Open Font License) |
 | `classic/` | The first version, kept as it was. Open `/classic/` to see it |
+| `v2/` | The second version (alive, but with stretched words). Open `/v2/` |
 | `assets/still.jpg` | Shown only if a device cannot do WebGL |

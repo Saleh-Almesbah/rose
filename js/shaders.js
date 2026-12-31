@@ -88,10 +88,11 @@ const SHADE = {
 export const wordVertex = (type, under = false) => /* glsl */`${COMMON}
 ${SURFACE[type]}
 in vec3 position;          // corner of the word's card, -0.5..0.5
-in vec4 iUV;               // where on the surface (xy) and how big (zw)
+in vec4 iUV;               // where on the surface (xy), one card width along the text (zw)
+in vec2 iAY;               // one card height, straight up from the text
 in vec4 iRnd;              // random, word number, landing time, color variation
-// Card corner -> step on the surface. On leaves the text runs base to tip.
-vec2 along(vec2 p){ return ${type === 'leaf' ? 'p.yx' : 'p'} * iUV.zw; }
+// Card corner -> step on the surface. Laid out so the letters keep their true shape.
+vec2 along(vec2 p){ return p.x * iUV.zw + p.y * iAY; }
 in vec3 iStart;            // scattered starting place
 in vec3 iC0; in vec3 iC1; in vec3 iC2;
 uniform float uEarly, uCellAspect, uWords, uPulse, uShimmer, uScan, uFlight, uSparkle;
@@ -203,7 +204,7 @@ precision mediump float;
 out vec4 outColor;
 void main(){ outColor = vec4(0.0); }`;
 
-// A loose petal: a small curved petal with one word written on it.
+// A loose petal: a small curved petal with rows of words, in their true shape.
 export const petalVertex = /* glsl */`
 precision highp float;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
@@ -245,9 +246,15 @@ void main(){
   float mask = smoothstep(-0.5 * aa, 1.0 * aa, edge) * vLook.z;
   // The texture must be read before any early exit, or its sharpness goes wrong.
   bool back = !gl_FrontFacing;
-  vec2 t = vec2((back ? -vP.x : vP.x) * 0.60 + 0.5, (v - 0.60) * 0.60 * 1.76 + 0.5);
-  vec2 tc = clamp(t, 0.002, 0.998);
-  vec4 s = texture(uAtlas, vec2(tc.x, (vLook.x + tc.y) / uWords), -0.6);
+  vec2 at = vec2((back ? -vP.x : vP.x) * 0.88, vP.y), dx = dFdx(at), dy = dFdy(at);
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 4; i++) {                    // height on the petal, card width
+    vec2 row = i == 0 ? vec2(0.60, 1.16) : i == 1 ? vec2(0.17, 1.44) : i == 2 ? vec2(-0.27, 1.12) : vec2(-0.60, 0.74);
+    vec2 size = vec2(1.0, 0.5) * row.y, t = (at - vec2(0.0, row.x)) / size + 0.5;
+    if (t.x < 0.0 || t.x > 1.0 || t.y < 0.01 || t.y > 0.99) continue;
+    vec2 k = vec2(1.0, 1.0 / uWords) / size * 0.7;
+    s = max(s, textureGrad(uAtlas, vec2(t.x, (mod(vLook.x + float(i), uWords) + t.y) / uWords), dx * k, dy * k));
+  }
   if (mask < 0.01) discard;
   vec3 V = normalize(vV), N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
   float light = clamp(0.34 + 0.72 * dot(N, normalize(vec3(-0.42, 0.72, 0.52))), 0.0, 1.0);
