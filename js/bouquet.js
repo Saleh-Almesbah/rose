@@ -86,6 +86,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
   const PU = { iUV: [], iPet: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] }; // the dim underlayer
   const PG = { iPet: [], iGrow: [] };
   const roseMatrices = [], roseState = [], extent = [];
+  const petals = [], petalColors = []; // for life.js: where loose petals come from
   const tmp = new V3();
 
   flowers.forEach((f, r) => {
@@ -101,11 +102,13 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
       bloomAt: r ? TIMING.bloomStart + TIMING.bloomStep * (r - 1) : TIMING.heroBloom,
     });
     const [deep, mid, light] = CONFIG.palettes[f.color].map(hex);
+    petalColors.push([deep, mid, light]);
 
     for (let i = 0; i < f.petals; i++) {
       const t = i / (f.petals - 1), theta = (i - f.petals + 1) * GOLDEN + 2.7 + r * 1.9, seed = shape();
       const o = petalOpen(1, f.open, t);
       const pet = [r, theta, t, seed];
+      if (t > 0.45) petals.push(pet);
       const landAt = gather + 0.35 * t + 0.2 * shape();
       PG.iPet.push(...pet); PG.iGrow.push(landAt + 0.8, 1.3);
 
@@ -266,7 +269,8 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     uRose: { value: Array.from({ length: 9 }, (_, i) => new THREE.Vector4(0, flowers[i] ? flowers[i].open : 0, 0, 0)) },
     uStem: { value: Array.from({ length: 36 }, (_, i) => stems[i] || new V3()) },
     uEarly: { value: EARLY }, uCellAspect: { value: 2 }, uWords: { value: info.length },
-    uPulse: { value: 0 }, uShimmer: { value: CONFIG.shimmer }, uScan: { value: CONFIG.scanSweep },
+    uTwist: { value: 0 }, uLean: { value: new THREE.Vector2() }, uGust: { value: 0 }, uStir: { value: 0 }, uFlare: { value: 0 },
+    uSparkle: { value: CONFIG.sparkle }, uPulse: { value: 0 }, uShimmer: { value: CONFIG.shimmer }, uScan: { value: CONFIG.scanSweep },
     uFlight: { value: TIMING.flight }, uAtlas: { value: atlas.texture },
     uGlow: { value: CONFIG.glow * quality.glow }, uBright: { value: CONFIG.brightness }, uPush: { value: 0.014 },
   };
@@ -324,7 +328,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
   }
   const infinity = mesh(new THREE.PlaneGeometry(1, 1), I, material(SH.infinityVertex, SH.infinityFragment, infU, GLOW), 1, false);
 
-  return { group, uniforms, infU, infinity, wordMeshes, totalWords, roseState, extent, end: TIMING.end };
+  return { group, uniforms, infU, infinity, wordMeshes, totalWords, roseState, roseMatrices, petals, petalColors, extent, end: TIMING.end };
 }
 
 function curveSpeed(c, s) {

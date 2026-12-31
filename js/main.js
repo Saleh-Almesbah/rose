@@ -2,6 +2,7 @@ import { CONFIG } from './config.js';
 import { makeWordAtlas, makeInfinityTexture } from './textures.js';
 import { buildBouquet, TIMING } from './bouquet.js';
 import { createControls } from './controls.js';
+import { createLife } from './life.js';
 
 const FONT = 'Bouquet Arabic';
 const FOV = 28;
@@ -67,6 +68,7 @@ async function start() {
   const bouquet = buildBouquet(THREE, CONFIG, atlas, quality, makeInfinityTexture(THREE));
   scene.add(bouquet.group);
   const { uniforms: U, infU } = bouquet;
+  const life = createLife(THREE, CONFIG, bouquet, quality);
 
   // ------------------------------------------------------------------ camera --
   // Find the distance and height at which the whole bouquet fits this screen,
@@ -115,14 +117,16 @@ async function start() {
 
   function apply() {
     U.uIntro.value = intro; U.uTime.value = idle;
+    U.uSway.value = CONFIG.sway * (reduced.matches ? 0.15 : 1) * smooth(5, 9, intro);
     bouquet.roseState.forEach((r, i) => {
       const k = clamp((intro - r.bloomAt) / TIMING.bloomLength);
       U.uRose.value[i].x = 1 - Math.pow(1 - k, 1.6);  // petals ease again on their own
+      // Each flower slowly opens and closes a little, never two at the same moment.
+      U.uRose.value[i].z = 0.030 * CONFIG.liveliness * U.uSway.value * Math.sin(idle * (0.50 + 0.045 * i) + i * 2.4);
     });
     const p = (intro - TIMING.pulse) / 1.4;
     U.uPulse.value = p > 0 && p < 1 ? Math.sin(Math.PI * Math.pow(p, 0.6)) ** 2 : 0;
     U.uBright.value = CONFIG.brightness * fade;
-    U.uSway.value = CONFIG.sway * (reduced.matches ? 0.15 : 1) * smooth(5, 9, intro);
     infU.uFade.value = CONFIG.infinityBrightness * (reduced.matches ? fade : 1);
 
     const s = controls.state, yaw = s.yaw + turnIn();
@@ -147,6 +151,7 @@ async function start() {
         const { state, goal } = controls, front = Math.round(goal.yaw / (2 * Math.PI)) * 2 * Math.PI;
         state.yaw = goal.yaw = front; state.pitch = goal.pitch = CONFIG.startTilt; state.zoom = goal.zoom = 1;
         intro = reduced.matches ? TIMING.end + 1 : 0; fade = reduced.matches ? 0 : 1;
+        life.reset();
       }
     } else {
       intro += dt * CONFIG.introSpeed;
@@ -155,6 +160,8 @@ async function start() {
     const k = 1 - Math.exp(-dt * 6);
     shown.dist += (fit.dist - shown.dist) * k; shown.y += (fit.y - shown.y) * k;
     controls.update(dt, reduced.matches ? 0 : smooth(8.6, 11, intro));
+    // People who asked their phone for less motion get the calm bouquet.
+    if (!reduced.matches) life.update(dt, controls.state.yaw + turnIn(), controls.state.pitch, smooth(6.5, 8.5, intro), intro > TIMING.pulse);
   }
 
   // --------------------------------------------------------------- main loop --
@@ -229,10 +236,13 @@ async function start() {
     words: bouquet.totalWords, quality: quality.name, renderer: () => renderer, controls, U,
     info: () => ({ intro, idle, replaying, pixelRatio, fit, settled, lost, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     seek(t, view = {}) {
-      sleep(); intro = t; idle = view.idle ?? t; fade = 1; replaying = 0; shown = { ...fit };
+      sleep(); intro = t; idle = view.idle ?? t; fade = 1; replaying = 0; shown = { ...fit }; life.reset();
       for (const o of [controls.state, controls.goal]) Object.assign(o, { yaw: view.yaw ?? 0, pitch: view.pitch ?? CONFIG.startTilt, zoom: view.zoom ?? 1 });
       draw(); renderer.getContext().finish();
     },
+    // Runs the clock by hand in even steps; `each` can move the view on every step.
+    advance(seconds, each) { sleep(); for (let t = 0; t < seconds; t += 1 / 60) { each?.(controls, t); step(1 / 60); apply(); } draw(); renderer.getContext().finish(); },
+    life,
     play() { params.delete('manual'); wake(); }, replay,
   };
 }

@@ -14,7 +14,9 @@ A one-page 3D bouquet made of words. Plain static files, no build step.
 | `js/bouquet.js` | Places every word and times the opening |
 | `js/shaders.js` | Moves, colors and lights the words on the GPU |
 | `js/controls.js` | Touch and mouse |
+| `js/life.js` | Weight, wind and the loose petals |
 | `js/main.js` | Start-up, camera, main loop, recovery |
 | `vendor/three/` | Three.js 0.188.0, minified with esbuild (MIT license) |
 | `assets/fonts/` | El Messiri Bold (SIL Open Font License) |
+| `classic/` | The first version, kept as it was. Open `/classic/` to see it |
 | `assets/still.jpg` | Shown only if a device cannot do WebGL |

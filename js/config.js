@@ -68,6 +68,13 @@ export const CONFIG = {
   infinityCount: 30,       // on a portrait phone; wide screens get a few more
   infinityBrightness: 0.30,
 
+  // --- Life --------------------------------------------------------------------
+  liveliness: 1.0,    // weight and wind: how much it trails, springs and gusts. 0 = off
+  petalFall: 1.0,     // loose petals. 0 = none, 2 = twice as many
+  idlePetals: 0.4,    // petals per second when nobody touches it
+  petalSize: 1.0,     // size of the loose petals
+  sparkle: 0.8,       // words that glint like dew. 0 = off
+
   // --- Speeds ------------------------------------------------------------------
   introSpeed: 1.0,         // 1 = about 9 seconds. 1.2 = faster
   rotateSpeed: 0.10,       // idle rotation, radians per second (0.10 = one turn a minute)
