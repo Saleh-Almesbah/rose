@@ -68,6 +68,14 @@ export const CONFIG = {
   infinityCount: 30,       // on a portrait phone; wide screens get a few more
   infinityBrightness: 0.30,
 
+  // --- Hologram ----------------------------------------------------------------
+  float: 1.0,         // how far the words hover off the petals. 0 = lying flat, 2 = loose cloud
+  seeThrough: 0.34,   // brightness of the words behind the front petals. 0 = solid flowers
+  holoTint: 0.45,     // cool blue-violet shimmer on the edges. 0 = pure flower colors
+  scanLines: 0.22,    // fine projector lines. 0 = off
+  projector: 1.0,     // rings of words and light under the bouquet. 0 = off
+  projectorColors: ['#12304a', '#6fb7ff', '#e6d2ff'],
+
   // --- Life --------------------------------------------------------------------
   liveliness: 1.0,    // weight and wind: how much it trails, springs and gusts. 0 = off
   petalFall: 1.0,     // loose petals. 0 = none, 2 = twice as many

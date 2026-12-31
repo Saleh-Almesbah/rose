@@ -20,4 +20,5 @@ A one-page 3D bouquet made of words. Plain static files, no build step.
 | `assets/fonts/` | El Messiri Bold (SIL Open Font License) |
 | `classic/` | The first version, kept as it was. Open `/classic/` to see it |
 | `v2/` | The second version (alive, but with stretched words). Open `/v2/` |
+| `v3/` | The third version (more words, before the hologram). Open `/v3/` |
 | `assets/still.jpg` | Shown only if a device cannot do WebGL |

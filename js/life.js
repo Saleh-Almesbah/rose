@@ -38,8 +38,8 @@ export function createLife(THREE, CONFIG, bouquet, quality) {
   g.instanceCount = 0;
   const mesh = new THREE.Mesh(g, new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: petalVertex, fragmentShader: petalFragment,
-    uniforms: { uAtlas: U.uAtlas, uWords: U.uWords, uBright: U.uBright },
-    side: THREE.DoubleSide, transparent: true, depthTest: true, depthWrite: true,
+    uniforms: { uAtlas: U.uAtlas, uWords: U.uWords, uBright: U.uBright, uTime: U.uTime, uLines: U.uLines, uPx: U.uPx },
+    side: THREE.DoubleSide, transparent: true, depthTest: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   }));
   mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.visible = false;

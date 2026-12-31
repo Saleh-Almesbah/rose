@@ -126,7 +126,10 @@ async function start() {
     });
     const p = (intro - TIMING.pulse) / 1.4;
     U.uPulse.value = p > 0 && p < 1 ? Math.sin(Math.PI * Math.pow(p, 0.6)) ** 2 : 0;
-    U.uBright.value = CONFIG.brightness * fade;
+    // A projection is never perfectly steady.
+    const waver = reduced.matches ? 0 : 0.022 * Math.sin(idle * 7.3) * Math.sin(idle * 2.9) + 0.018 * Math.sin(idle * 1.1);
+    U.uBright.value = CONFIG.brightness * fade * (1 + waver);
+    U.uPx.value = pixelRatio;
     infU.uFade.value = CONFIG.infinityBrightness * (reduced.matches ? fade : 1);
 
     const s = controls.state, yaw = s.yaw + turnIn();

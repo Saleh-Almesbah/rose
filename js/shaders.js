@@ -64,7 +64,17 @@ const SURFACE = {
     }`,
 };
 
+// The projector: rings of words lying flat under the bouquet, slowly turning.
+SURFACE.ring = /* glsl */`
+    in vec3 iRing; // radius, height, turning speed
+    vec3 surface(vec2 q){
+      float a = q.x + uTime * iRing.z, r = iRing.x + q.y;
+      return vec3(r * sin(a), iRing.y, r * cos(a));
+    }`;
+
 const SHADE = {
+  ring: /* glsl */`
+    float k = 0.42 + 0.30 * sin(q0.x * 3.0 - uTime * 0.9);`,
   petal: /* glsl */`
     float t = iPet.z, v = q.y, au = abs(q.x);
     float open = uRose[int(iPet.x + 0.5)].x;
@@ -95,11 +105,13 @@ in vec4 iRnd;              // random, word number, landing time, color variation
 vec2 along(vec2 p){ return p.x * iUV.zw + p.y * iAY; }
 in vec3 iStart;            // scattered starting place
 in vec3 iC0; in vec3 iC1; in vec3 iC2;
-uniform float uEarly, uCellAspect, uWords, uPulse, uShimmer, uScan, uFlight, uSparkle;
+uniform float uEarly, uCellAspect, uWords, uPulse, uShimmer, uScan, uFlight, uSparkle, uFloat, uTint, uBehind;
 out vec2 vUv;
 out vec3 vCol;
 out float vGlow;
 void main(){
+  // Skip the empty margin around the word: far fewer pixels to fill, same picture.
+  vec2 corner = position.xy * ${under ? 'vec2(0.92, 0.82)' : 'vec2(0.96, 0.92)'};
   float isEarly = step(iRnd.x, uEarly);
   float e = ease((uIntro - iRnd.z) / uFlight);
   vec2 q0 = iUV.xy;
@@ -117,10 +129,10 @@ void main(){
   // Mirrored words get their horizontal texture coordinate flipped, upside-down
   // words get turned by 180 degrees. The card itself never moves.
   vec2 fl = vec2(facing * turn, turn);
-  vec2 tuv = position.xy * fl + 0.5;
+  vec2 tuv = corner * fl + 0.5;
   vUv = vec2(tuv.x, (iRnd.y + clamp(tuv.y, 0.002, 0.998)) / uWords);
 
-  vec3 surf = surface(q0 + along(position.xy));
+  vec3 surf = surface(q0 + along(corner));
   vec3 P = surf;
   if (e < 1.0) {
     float hgt = mix(length(Py) * 0.9, 0.12 + 0.20 * iRnd.w * iRnd.w, isEarly * (1.0 - e));
@@ -134,30 +146,65 @@ void main(){
     vec3 upv = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     // Gentle random tilt while drifting, gone by the time the word lands.
     float roll = (fract(iRnd.w * 7.31) - 0.5) * 1.1 * (1.0 - e) + 0.12 * sin(uIntro * 0.8 + iRnd.x * 200.0) * (1.0 - e);
-    vec2 pc = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * vec2(position.x * fl.x * uCellAspect, position.y * fl.y);
+    vec2 pc = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * vec2(corner.x * fl.x * uCellAspect, corner.y * fl.y);
     vec3 fly = c + (right * pc.x + upv * pc.y) * hgt;
     P = mix(fly, surf + (c - C), smoothstep(0.62, 1.0, e));
   }
+  float band = C.y - (mod(uTime, 9.0) - 4.5);      // the light that sweeps upward
+  float rim = pow(1.0 - clamp(abs(dot(Nw, V)), 0.0, 1.0), 2.5);
+  float away = 0.0;                                // 0..1: this word has left its place
+  // ---- hologram: nothing is printed on a petal, every word hangs in the air ----
+  ${type === 'ring' ? '' : `{
+    float r1 = fract(iRnd.x * 57.31 + iRnd.w * 3.7), r2 = fract(iRnd.w * 91.7 + iRnd.x * 11.3), r3 = fract(r1 * 37.0 + r2 * 17.0);
+    float settled = smoothstep(0.75, 1.0, e), still = uSway > 0.0 ? 1.0 : 0.0;
+    // Words turn a little toward you, most of all where the petal is seen edge-on.
+    vec3 bx = Px - V * dot(Px, V); float bl = length(bx);
+    if (bl > 1e-4) {
+      bx /= bl;
+      vec3 by = cross(V, bx); by *= dot(by, Py) < 0.0 ? -1.0 : 1.0;
+      vec3 flat2 = (bx * corner.x * length(Px) + by * corner.y * length(Py));
+      P = mix(P, C + flat2, settled * min(uFloat, 1.0) * ${type === 'stem' ? '0.15' : 'mix(0.22, 0.60, rim)'});
+    }
+    // Which side of the petal we see, without a jump when it turns over.
+    float d = dot(Nw, V); vec3 toward = Nw * d / sqrt(d * d + 0.03);
+    float layer = r1 * r1;
+    float lift = 0.008 + 0.046 * layer + 0.010 * sin(uTime * (0.5 + 0.7 * r2) + r1 * 40.0) * uSway;
+    lift += 0.050 * exp(-band * band * 14.0);                      // the sweep pushes them outward
+    lift += uStir * (0.03 + 0.20 * r3 * r3);                       // spinning loosens them
+    vec3 drift = vec3(sin(uTime * 0.43 + r2 * 50.0), sin(uTime * 0.37 + r3 * 50.0), sin(uTime * 0.51 + r1 * 50.0));
+    vec3 move = toward * lift + drift * (0.006 + 0.010 * layer + 0.045 * uStir * r2) * uSway;
+    // One word in twenty takes turns leaving: it floats off, looks around, comes home.
+    if (r2 < 0.05) {
+      float trip = fract(uTime * mix(0.045, 0.080, r1) + r3);
+      away = smoothstep(0.0, 0.35, trip) * smoothstep(1.0, 0.62, trip) * uSway;
+      vec3 out3 = normalize(toward + vec3(C.x, 0.0, C.z) * 0.5 + vec3(0.0, 0.7, 0.0) + 0.6 * drift);
+      P = C + (P - C) * (1.0 + away * mix(1.3, 0.5, smoothstep(0.03, 0.07, length(Py))));  // small ones grow, so you can read them
+      move += out3 * away * mix(0.12, 0.42, r3) + drift * 0.03 * away;
+    }
+    P += move * uFloat * settled * ${type === 'stem' ? '0.45' : type === 'leaf' ? '0.8' : '1.0'};
+  }`}
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 
   // ---- color ----
-  vec2 q = q0 + along(position.xy);
+  vec2 q = q0 + along(corner);
   float inside = facing < 0.0 ? 1.0 : 0.0;
   vec3 N = normalize(mat3(viewMatrix) * Nw * facing);
   float light = clamp(0.34 + 0.72 * dot(N, normalize(vec3(-0.42, 0.72, 0.52))), 0.0, 1.0);
-  float rim = pow(1.0 - clamp(abs(dot(Nw, V)), 0.0, 1.0), 2.5);
   ${SHADE[type]}
   ${under ? 'k *= 0.42;' : ''}
   k = clamp(k + 0.13 * (iRnd.w - 0.5), 0.0, 1.0);
   k = mix(0.62 + 0.3 * iRnd.w, k, smoothstep(0.55, 1.0, e));   // bright while flying
   vec3 col = k < 0.5 ? mix(iC0, iC1, k * 2.0) : mix(iC1, iC2, k * 2.0 - 1.0);
   float flick = 1.0 + uShimmer * sin(uTime * (1.3 + 2.0 * iRnd.x) + iRnd.w * 60.0);
-  float band = C.y - (mod(uTime, 9.0) / 9.0 * 9.0 - 4.5);
   flick += uScan * exp(-band * band * 26.0) * e;
   // Now and then a word glints, like dew. More of them while the flowers move.
   float glint = pow(max(0.0, sin(uTime * (0.35 + 0.5 * iRnd.w) + iRnd.x * 400.0)), mix(180.0, 60.0, uStir)) * uSparkle * e${type === 'petal' ? '' : ' * 0.3'};
   flick += glint * 0.9;
   col = mix(col, iC2, 0.6 * min(glint, 1.0));
+  // Light, not paint: edges and stray words pick up a cool shimmer that slides
+  // from ice blue to violet as you turn the bouquet.
+  vec3 ice = mix(vec3(0.30, 0.82, 1.0), vec3(0.74, 0.48, 1.0), 0.5 + 0.5 * sin(C.y * 2.2 + dot(V, vec3(5.0, 2.0, 0.0)) + iRnd.w * 1.5));
+  col = mix(col, ice * (0.35 + 0.65 * k), uTint * clamp(0.03 + 0.55 * rim + 0.45 * away + 0.35 * exp(-band * band * 26.0), 0.0, 0.8));
   col *= flick * (1.0 + 0.13 * uPulse);
   col /= max(1.0, max(col.r, max(col.g, col.b)));              // keeps the hue, never white
   float far = smoothstep(2.2, -1.8, dot(P - vec3(0.0, P.y, 0.0), normalize(vec3(cameraPosition.x, 0.0, cameraPosition.z))) * -1.0);
@@ -166,21 +213,23 @@ void main(){
   float stream = smoothstep(0.30, 0.95, e) * mix(0.55, 1.0, smoothstep(0.8, 1.0, e));
   float drift = smoothstep(0.4 + 1.1 * iRnd.w, 1.4 + 1.1 * iRnd.w, uIntro) * mix(0.22, 1.0, far);
   float appear = mix(stream, mix(drift, 1.0, e), isEarly);
-  vCol = col * appear * ${under ? '(0.78 * smoothstep(0.7, 1.0, e))' : '1.0'};
-  vGlow = (1.0 + 0.6 * uPulse + 0.35 * glint) * mix(1.15, 1.0, e);
+  vCol = col * appear * ${under ? '(uBehind * smoothstep(0.7, 1.0, e))' : '1.0'};
+  vGlow = (1.0 + 0.6 * uPulse + 0.35 * glint + 0.4 * away) * mix(1.15, 1.0, e);
 }`;
 
 export const wordFragment = /* glsl */`
 precision highp float;
 uniform sampler2D uAtlas;
-uniform float uGlow, uBright;
+uniform float uGlow, uBright, uTime, uLines, uPx;
 in vec2 vUv; in vec3 vCol; in float vGlow;
 out vec4 outColor;
 void main(){
   vec4 s = texture(uAtlas, vUv, -0.6);
   float core = clamp(s.r * 1.35, 0.0, 1.0);
   float a = max(core, s.g * uGlow * vGlow);
-  outColor = vec4(vCol * a * uBright, 1.0);
+  // Fine projector lines, drifting slowly upward.
+  float line = 0.5 + 0.5 * sin(gl_FragCoord.y / uPx * 2.1 - uTime * 2.4);
+  outColor = vec4(vCol * a * uBright * (1.0 - uLines * line), 1.0);
 }`;
 
 // "Ghosts": the same petals, leaves and stems as invisible surfaces. They only
@@ -232,7 +281,7 @@ void main(){
 export const petalFragment = /* glsl */`
 precision highp float;
 uniform sampler2D uAtlas;
-uniform float uWords, uBright;
+uniform float uWords, uBright, uTime, uLines, uPx;
 in vec2 vP;
 in vec3 vN, vV, vC0, vC1, vC2;
 in vec3 vLook;
@@ -264,7 +313,41 @@ void main(){
   vec3 ink = mix(vC1, vC2, 0.45 + 0.55 * light);
   vec3 col = mix(fill, ink, clamp(s.r * 1.2, 0.0, 1.0) * 0.92) + vC1 * s.g * 0.10;
   col *= vLook.y; col /= max(1.0, max(col.r, max(col.g, col.b)));
-  outColor = vec4(col * uBright * mask, mask);
+  // See-through: the words and the rim glow, the petal itself is only a tint.
+  float solid = clamp(0.16 + 0.95 * clamp(s.r * 1.2, 0.0, 1.0) + 0.75 * smoothstep(0.10, 0.0, edge) + 0.4 * rim, 0.0, 1.0);
+  float line = 0.5 + 0.5 * sin(gl_FragCoord.y / uPx * 2.1 - uTime * 2.4);
+  outColor = vec4(col * uBright * (1.0 - uLines * line), 1.0) * mask * solid;
+}`;
+
+// The projector's light: a faint cone standing on the rings.
+export const beamVertex = /* glsl */`
+precision highp float;
+uniform mat4 viewMatrix, projectionMatrix;
+uniform vec3 cameraPosition;
+uniform vec4 uBeam;        // height of the floor, bottom radius, top radius, length
+in vec3 position;          // angle 0..1, height 0..1
+out vec2 vP; out float vEdge;
+void main(){
+  float a = position.x * 6.28318, r = mix(uBeam.y, uBeam.z, position.y);
+  vec3 P = vec3(r * sin(a), uBeam.x + uBeam.w * position.y, r * cos(a));
+  vec3 V = normalize(cameraPosition - P);
+  vEdge = abs(dot(normalize(vec3(sin(a), 0.0, cos(a))), normalize(vec3(V.x, 0.0, V.z))));
+  vP = position.xy;
+  gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
+}`;
+export const beamFragment = /* glsl */`
+precision highp float;
+uniform float uTime, uIntro, uBright, uBeamLight;
+uniform vec3 uColor;
+in vec2 vP; in float vEdge;
+out vec4 outColor;
+void main(){
+  float a = vP.x * 6.28318;
+  float rays = 0.55 + 0.25 * sin(a * 9.0 + uTime * 0.35) + 0.20 * sin(a * 23.0 - uTime * 0.5);
+  float fade = pow(1.0 - vP.y, 2.2) * smoothstep(0.0, 0.5, vEdge);
+  float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; // hides color steps
+  float l = uBeamLight * rays * fade * smoothstep(0.2, 1.6, uIntro) * uBright;
+  outColor = vec4(uColor * l + noise / 255.0 * step(0.002, l), 1.0);
 }`;
 
 // The infinity signs live on the far plane of the picture, so from every angle

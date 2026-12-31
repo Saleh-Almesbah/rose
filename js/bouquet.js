@@ -288,6 +288,21 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     }
   }
 
+  // ------------------------------------------------- the projector underneath --
+  const FLOOR = TIE - 1.22;
+  const R = { iUV: [], iAY: [], iRing: [], iRnd: [], iStart: [], iC0: [], iC1: [], iC2: [] };
+  if (CONFIG.projector > 0) {
+    for (const [radius, h, speed] of [[0.40, 0.050, 0.16], [0.62, 0.070, -0.10], [0.90, 0.052, 0.07]]) {
+      const S = (a, b) => [(radius + b) * Math.sin(a), 0, (radius + b) * Math.cos(a)];
+      fillRow(S, 0, 0, Math.PI * 2, () => h, (a, id, hh, ax, ay) => {
+        R.iUV.push(a, 0, ...ax); R.iAY.push(...ay); R.iRing.push(radius, FLOOR, speed);
+        R.iRnd.push(rnd(), id, 0.2 + 0.9 * radius * rnd(), rnd()); R.iStart.push(...scatter(false));
+        const c = CONFIG.projectorColors.map(hex); R.iC0.push(...c[0]); R.iC1.push(...c[1]); R.iC2.push(...c[2]);
+      });
+    }
+    extent.push([1.0, FLOOR]);
+  }
+
   // ------------------------------------------------------- turn into meshes --
   const uniforms = {
     uIntro: { value: 0 }, uTime: { value: 0 }, uSway: { value: CONFIG.sway },
@@ -296,11 +311,12 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     uStem: { value: Array.from({ length: 36 }, (_, i) => stems[i] || new V3()) },
     uEarly: { value: EARLY }, uCellAspect: { value: 2 }, uWords: { value: info.length },
     uTwist: { value: 0 }, uLean: { value: new THREE.Vector2() }, uGust: { value: 0 }, uStir: { value: 0 }, uFlare: { value: 0 },
+    uFloat: { value: CONFIG.float }, uTint: { value: CONFIG.holoTint }, uBehind: { value: CONFIG.seeThrough }, uLines: { value: CONFIG.scanLines }, uPx: { value: 1 },
     uSparkle: { value: CONFIG.sparkle }, uPulse: { value: 0 }, uShimmer: { value: CONFIG.shimmer }, uScan: { value: CONFIG.scanSweep },
     uFlight: { value: TIMING.flight }, uAtlas: { value: atlas.texture },
     uGlow: { value: CONFIG.glow * quality.glow }, uBright: { value: CONFIG.brightness }, uPush: { value: 0.014 },
   };
-  const SIZES = { iUV: 4, iAY: 2, iPet: 4, iRnd: 4, iStart: 3, iC0: 3, iC1: 3, iC2: 3, iStem: 2, iB: 4, iD: 4, iN: 4, iGrow: 2, iInf: 4 };
+  const SIZES = { iUV: 4, iAY: 2, iPet: 4, iRnd: 4, iStart: 3, iC0: 3, iC1: 3, iC2: 3, iStem: 2, iRing: 3, iB: 4, iD: 4, iN: 4, iGrow: 2, iInf: 4 };
   const group = new THREE.Group();
   const wordMeshes = [];
 
@@ -328,7 +344,7 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
     transparent: true, depthWrite: false, depthTest: true,
     blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   };
-  const card = new THREE.PlaneGeometry(1, 1, 4, 1);
+  const card = new THREE.PlaneGeometry(1, 1, 2, 1);
   const smallCard = new THREE.PlaneGeometry(1, 1, 1, 1);
   const roundCard = new THREE.PlaneGeometry(1, 1, 3, 5); // wraps around the thin stems
   const sheet = new THREE.PlaneGeometry(2, 1, 18, 18).translate(0, 0.5, 0);
@@ -336,11 +352,21 @@ export function buildBouquet(THREE, CONFIG, atlas, quality, infinityTexture) {
 
   for (const [type, words, ghosts, grid] of [['petal', P, PG, sheet], ['leaf', L, LG, sheet], ['stem', T, TG, tube]]) {
     if (!words.iUV.length) continue;
-    mesh(grid, ghosts, material(SH.ghostVertex(type), SH.ghostFragment, uniforms, { colorWrite: false, depthWrite: true, transparent: true }), 0, false);
+    // Leaves hide nothing: you see the stems through them.
+    if (type !== 'leaf' || CONFIG.seeThrough <= 0) mesh(grid, ghosts, material(SH.ghostVertex(type), SH.ghostFragment, uniforms, { colorWrite: false, depthWrite: true, transparent: true }), 0, false);
     wordMeshes.push(mesh(type === 'stem' ? roundCard : card, words, material(SH.wordVertex(type), SH.wordFragment, uniforms, GLOW), 2, true));
   }
-  if (PU.iUV.length) wordMeshes.push(mesh(smallCard, PU, material(SH.wordVertex('petal', true), SH.wordFragment, uniforms, GLOW), 2, true));
+  if (PU.iUV.length) wordMeshes.push(mesh(smallCard, PU, // Not hidden by the petals in front: this is what makes the flowers see-through.
+    material(SH.wordVertex('petal', true), SH.wordFragment, uniforms, { ...GLOW, depthTest: false }), 1, true));
   if (PU.iUV.length) wordMeshes[wordMeshes.length - 1].userData.under = true;
+  if (R.iUV.length) {
+    wordMeshes.push(mesh(card, R, material(SH.wordVertex('ring'), SH.wordFragment, uniforms, GLOW), 2, false));
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 64, 1).translate(0.5, 0.5, 0), material(SH.beamVertex, SH.beamFragment, {
+      uTime: uniforms.uTime, uIntro: uniforms.uIntro, uBright: uniforms.uBright, uBeamLight: { value: 0.20 * CONFIG.projector },
+      uBeam: { value: new THREE.Vector4(FLOOR, 0.62, 1.35, 2.3) }, uColor: { value: new THREE.Vector3(...hex(CONFIG.projectorColors[1])) },
+    }, GLOW));
+    beam.frustumCulled = false; beam.renderOrder = 1; group.add(beam);
+  }
   const totalWords = wordMeshes.reduce((n, m) => n + m.userData.count, 0);
 
   // --------------------------------------------------------------- infinity --
