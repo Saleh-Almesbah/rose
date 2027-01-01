@@ -1,73 +1,59 @@
-// Background music: one quiet loop with a little room echo.
+// Background music, and the opening screen for phones that refuse to start it alone.
 //
-// Browsers refuse to make sound before the visitor touches the page, and no code
-// can get around that. So everything is prepared right away on a paused clock, and
-// the first tap (or click, or key) starts it from the beginning.
-// Web Audio is used because iPhones ignore the volume of a plain <audio> element.
+// iPhones only allow sound after a real tap, and no code can get around that. So we
+// first try without one. If the phone says no, a 🌹 button waits, and that single tap
+// starts the music and the bouquet together.
+//
+// Two things here matter on iPhones, please keep them:
+//  - a plain <audio> element, because Web Audio goes quiet with the silent switch on;
+//  - a real "click" on a real button. Swipes do not count as permission, and the
+//    bouquet's own touch handling (controls.js) cancels clicks everywhere else.
 
-// The file holds the loop plus 0.25 s of overlap on both sides. Every decoder trims
-// MP3s a little differently; with the overlap the seam is silent in all of them.
-const LOOP_START = 0.25, LOOP_LENGTH = 49.2263; // exactly 96 beats
-const BEAT = LOOP_LENGTH / 96;
-
-// The sound of the room: a soft tail that fades away, and again, fainter, on the beat.
-function makeRoom(ctx) {
-  const rate = ctx.sampleRate, room = ctx.createBuffer(2, Math.ceil(rate * 2.6), rate);
-  for (let c = 0; c < 2; c++) {
-    const out = room.getChannelData(c);
-    for (const [delay, level] of [[0.03, 1], [BEAT * 0.75, 0.6], [BEAT * 1.5, 0.3]]) {
-      const from = Math.round(delay * rate);
-      let soft = 0;
-      for (let i = from; i < out.length; i++) {
-        const t = (i - from) / rate;
-        soft += (Math.random() * 2 - 1 - soft) * 0.25;  // takes the hiss off
-        out[i] += soft * level * Math.min(1, t / 0.008) * Math.exp(-t * 3.6);
-      }
-    }
-    // Die away completely instead of stopping short.
-    const end = Math.round(rate * 0.3);
-    for (let i = 0; i < end; i++) out[out.length - 1 - i] *= i / end;
-  }
-  return room;
+function makeButton() {
+  const button = document.createElement('button');
+  button.id = 'open'; button.type = 'button';
+  button.innerHTML = '<span class="rose" aria-hidden="true">🌹</span><span class="tap" lang="en">tap</span>';
+  // Keep the page's gesture blocking away from this button, or the click never comes.
+  for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick'])
+    button.addEventListener(n, (e) => e.stopPropagation(), { passive: true });
+  return button;
 }
 
-export function createMusic(CONFIG) {
-  const Context = window.AudioContext || window.webkitAudioContext;
-  if (!Context || !(CONFIG.musicVolume > 0)) return;
-  // Without this, an iPhone with the silent switch on plays nothing.
-  if (CONFIG.musicOnSilent && navigator.audioSession) {
-    try { navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
-  }
-  const ctx = new Context({ latencyHint: 'playback' }); // big buffers: no crackle while the 3D works hard
+// Resolves when the bouquet may open.
+export async function openWithMusic(CONFIG) {
+  if (!(CONFIG.musicVolume > 0)) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+  const song = new Audio(new URL('../assets/song.mp3', import.meta.url).href);
+  song.loop = true; song.preload = 'auto'; song.volume = Math.min(1, CONFIG.musicVolume);
 
-  const wake = () => { if (!document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {}); };
-  const sleep = () => { ctx.suspend().catch(() => {}); };
-  // Kept for good, not just once: a phone call can stop the sound, and the next touch brings it back.
-  for (const n of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
-    addEventListener(n, wake, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => (document.hidden ? sleep() : wake()));
-  addEventListener('pagehide', sleep);
-  addEventListener('pageshow', wake);
+  let started = false;
+  const play = () => song.play().then(() => {
+    started = true;
+    if (document.hidden) song.pause();     // they left while it was loading
+  });
+  const again = () => { if (started && song.paused && !document.hidden) play().catch(() => {}); };
+  // Quiet while the page is out of sight. After that, or after a phone call, it goes on.
+  document.addEventListener('visibilitychange', () => (document.hidden ? song.pause() : again()));
+  addEventListener('pagehide', () => song.pause());
+  addEventListener('pageshow', again);
+  for (const n of ['pointerup', 'touchend', 'keydown']) addEventListener(n, again, { capture: true, passive: true });
 
-  (async () => {
-    const answer = await fetch(new URL('../assets/music.mp3', import.meta.url), { priority: 'low' });
-    if (!answer.ok) throw new Error(`music.mp3: ${answer.status}`);
-    const song = ctx.createBufferSource();
-    song.buffer = await ctx.decodeAudioData(await answer.arrayBuffer());
-    song.loop = true; song.loopStart = LOOP_START; song.loopEnd = LOOP_START + LOOP_LENGTH;
+  // A refusal comes back at once; a slow connection does not, so don't wait for the download.
+  const refused = await Promise.race([
+    play().then(() => false, (error) => {
+      if (error.name !== 'NotAllowedError') console.warn('The music could not be loaded.', error);
+      return error.name === 'NotAllowedError';
+    }),
+    new Promise((done) => setTimeout(done, 1000, false)),
+  ]);
+  if (!refused) return;
 
-    const volume = ctx.createGain(), echo = ctx.createGain(), room = ctx.createConvolver();
-    echo.gain.value = CONFIG.musicEcho; room.buffer = makeRoom(ctx);
-    song.connect(volume);
-    song.connect(room).connect(echo).connect(volume);
-    volume.connect(ctx.destination);
-
-    // While the page is still silent this clock stands still, so nothing is missed.
-    const now = ctx.currentTime;
-    volume.gain.setValueAtTime(0, now);
-    volume.gain.linearRampToValueAtTime(CONFIG.musicVolume, now + Math.max(0.05, CONFIG.musicFadeIn));
-    song.start(now, LOOP_START);
-    wake();
-  })().catch((error) => console.warn('The music could not be loaded.', error));
-  return ctx;
+  const button = makeButton();
+  document.body.append(button);
+  await new Promise((done) => button.addEventListener('click', () => {
+    play().catch((error) => console.warn('The music did not start.', error));
+    done();
+  }, { once: true }));
+  button.classList.add('gone');
+  setTimeout(() => button.remove(), 900);
 }

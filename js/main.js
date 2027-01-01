@@ -3,7 +3,7 @@ import { makeWordAtlas, makeInfinityTexture } from './textures.js';
 import { buildBouquet, TIMING } from './bouquet.js';
 import { createControls } from './controls.js';
 import { createLife } from './life.js';
-import { createMusic } from './music.js';
+import { openWithMusic } from './music.js';
 
 const FONT = 'Bouquet Arabic';
 const FOV = 28;
@@ -171,7 +171,7 @@ async function start() {
   // --------------------------------------------------------------- main loop --
   // Everything moves by elapsed time. A long gap (locked phone, other app) counts
   // as a tenth of a second at most, so the animation continues where it was.
-  let raf = 0, last = 0;
+  let raf = 0, last = 0, open = false; // the clock waits until the bouquet may open
   function frame(now) {
     raf = requestAnimationFrame(frame);
     const gap = last ? (now - last) / 1000 : 0; last = now;
@@ -180,7 +180,7 @@ async function start() {
     draw();
     adapt(gap);
   }
-  function wake() { if (!raf && !document.hidden && !params.has('manual')) { last = 0; raf = requestAnimationFrame(frame); } }
+  function wake() { if (open && !raf && !document.hidden && !params.has('manual')) { last = 0; raf = requestAnimationFrame(frame); } }
   function sleep() { cancelAnimationFrame(raf); raf = 0; }
 
   // If frames are slow: lower the resolution step by step, then the word count.
@@ -233,7 +233,7 @@ async function start() {
 
   resize(true);
   document.documentElement.classList.add('running');
-  wake();
+  opened.then(() => { open = true; wake(); });
 
   // Used by the automated screenshots. Harmless otherwise.
   window.__bouquet = {
@@ -247,12 +247,13 @@ async function start() {
     // Runs the clock by hand in even steps; `each` can move the view on every step.
     advance(seconds, each) { sleep(); for (let t = 0; t < seconds; t += 1 / 60) { each?.(controls, t); step(1 / 60); apply(); } draw(); renderer.getContext().finish(); },
     life,
-    play() { params.delete('manual'); wake(); }, replay,
+    play() { params.delete('manual'); open = true; wake(); }, replay,
   };
 }
 
-// On its own, so a problem with the music never touches the bouquet, or the reverse.
-try { createMusic(CONFIG); } catch (error) { console.warn('No music.', error); }
+// A problem with the music must never keep the bouquet closed.
+const opened = params.has('manual') ? Promise.resolve()
+  : openWithMusic(CONFIG).catch((error) => console.warn('No music.', error));
 
 start().catch((error) => {
   console.warn('3D is not available, showing the still picture instead.', error);

@@ -84,11 +84,9 @@ export const CONFIG = {
   sparkle: 0.8,       // words that glint like dew. 0 = off
 
   // --- Music -------------------------------------------------------------------
-  // Browsers only allow sound after the first touch, so it starts on the first tap.
-  musicVolume: 0.35,       // 0 = no music, 1 = loud
-  musicEcho: 0.35,         // 0 = dry, 0.35 = a small room, 1 = a cathedral
-  musicFadeIn: 1.2,        // seconds
-  musicOnSilent: true,     // also play when an iPhone's silent switch is on
+  // The echo and the loudness are part of assets/song.mp3 itself, because iPhones
+  // ignore the number below and only follow their own volume buttons.
+  musicVolume: 1,          // computers and Android: 0.5 = half. 0 = no music at all, anywhere
 
   // --- Speeds ------------------------------------------------------------------
   introSpeed: 1.0,         // 1 = about 9 seconds. 1.2 = faster

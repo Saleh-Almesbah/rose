@@ -56,3 +56,54 @@ html, body, #stage, canvas {
   pointer-events: none;
 }
 @keyframes appear { from { opacity: 0; } }
+
+/* The opening screen, only there when the phone wants a tap before it allows sound.
+   The whole screen is the button, so the tap cannot miss. */
+#open {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #000;
+  color: #ffc2d1;
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity 0.8s ease;
+  animation: appear 0.8s ease both;
+}
+#open .rose {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  border: 1px solid rgba(255, 154, 187, 0.35);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(251, 44, 116, 0.22), rgba(251, 44, 116, 0.04) 70%);
+  font-size: 60px;
+  line-height: 1;
+  animation: breathe 2.8s ease-in-out infinite;
+}
+#open .tap {
+  font: 400 19px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;            /* keeps the spaced letters centered */
+}
+#open:focus-visible .rose { border-color: #ffc2d1; }
+#open.gone { opacity: 0; pointer-events: none; animation: none; }
+@keyframes breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 24px rgba(251, 44, 116, 0.18); }
+  50% { transform: scale(1.06); box-shadow: 0 0 52px rgba(251, 44, 116, 0.42); }
+}
+@media (prefers-reduced-motion: reduce) { #open .rose { animation: none; } }
