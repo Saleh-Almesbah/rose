@@ -3,6 +3,7 @@ import { makeWordAtlas, makeInfinityTexture } from './textures.js';
 import { buildBouquet, TIMING } from './bouquet.js';
 import { createControls } from './controls.js';
 import { createLife } from './life.js';
+import { createMusic } from './music.js';
 
 const FONT = 'Bouquet Arabic';
 const FOV = 28;
@@ -249,6 +250,9 @@ async function start() {
     play() { params.delete('manual'); wake(); }, replay,
   };
 }
+
+// On its own, so a problem with the music never touches the bouquet, or the reverse.
+try { createMusic(CONFIG); } catch (error) { console.warn('No music.', error); }
 
 start().catch((error) => {
   console.warn('3D is not available, showing the still picture instead.', error);

@@ -83,6 +83,13 @@ export const CONFIG = {
   petalSize: 1.0,     // size of the loose petals
   sparkle: 0.8,       // words that glint like dew. 0 = off
 
+  // --- Music -------------------------------------------------------------------
+  // Browsers only allow sound after the first touch, so it starts on the first tap.
+  musicVolume: 0.35,       // 0 = no music, 1 = loud
+  musicEcho: 0.35,         // 0 = dry, 0.35 = a small room, 1 = a cathedral
+  musicFadeIn: 1.2,        // seconds
+  musicOnSilent: true,     // also play when an iPhone's silent switch is on
+
   // --- Speeds ------------------------------------------------------------------
   introSpeed: 1.0,         // 1 = about 9 seconds. 1.2 = faster
   rotateSpeed: 0.10,       // idle rotation, radians per second (0.10 = one turn a minute)
