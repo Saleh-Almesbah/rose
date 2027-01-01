@@ -9,10 +9,15 @@
 //  - a real "click" on a real button. Swipes do not count as permission, and the
 //    bouquet's own touch handling (controls.js) cancels clicks everywhere else.
 
-function makeButton() {
+function makeButton(note) {
   const button = document.createElement('button');
   button.id = 'open'; button.type = 'button';
   button.innerHTML = '<span class="rose" aria-hidden="true">🌹</span><span class="tap" lang="en">tap</span>';
+  if (note) {
+    const line = document.createElement('span');
+    line.className = 'note'; line.dir = 'rtl'; line.textContent = note;
+    button.append(line);
+  }
   // Keep the page's gesture blocking away from this button, or the click never comes.
   for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick'])
     button.addEventListener(n, (e) => e.stopPropagation(), { passive: true });
@@ -48,7 +53,7 @@ export async function openWithMusic(CONFIG) {
   ]);
   if (!refused) return;
 
-  const button = makeButton();
+  const button = makeButton(CONFIG.tapNote);
   document.body.append(button);
   await new Promise((done) => button.addEventListener('click', () => {
     play().catch((error) => console.warn('The music did not start.', error));

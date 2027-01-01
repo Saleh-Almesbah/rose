@@ -83,6 +83,9 @@ export const CONFIG = {
   petalSize: 1.0,     // size of the loose petals
   sparkle: 0.8,       // words that glint like dew. 0 = off
 
+  // --- Opening screen ----------------------------------------------------------
+  tapNote: 'شكلة اعجبج مادام دشيتي مرة ثانية ;)', // the tiny line under "tap". '' = none
+
   // --- Music -------------------------------------------------------------------
   // The echo and the loudness are part of assets/song.mp3 itself, because iPhones
   // ignore the number below and only follow their own volume buttons.

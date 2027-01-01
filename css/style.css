@@ -100,6 +100,11 @@ html, body, #stage, canvas {
   letter-spacing: 0.16em;
   text-indent: 0.16em;            /* keeps the spaced letters centered */
 }
+#open .note {
+  max-width: 84vw;
+  font: 700 14px/1.7 'Bouquet Arabic', -apple-system, sans-serif;
+  opacity: 0.7;
+}
 #open:focus-visible .rose { border-color: #ffc2d1; }
 #open.gone { opacity: 0; pointer-events: none; animation: none; }
 @keyframes breathe {
