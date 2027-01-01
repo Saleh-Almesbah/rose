@@ -84,7 +84,7 @@ export const CONFIG = {
   sparkle: 0.8,       // words that glint like dew. 0 = off
 
   // --- Opening screen ----------------------------------------------------------
-  tapNote: 'شكلة اعجبج مادام دشيتي مرة ثانية ;)', // the tiny line under "tap". '' = none
+  tapNote: 'شكله اعجبج مدام دشيتي مرة ثانية ;)', // the tiny line under "tap". '' = none
 
   // --- Music -------------------------------------------------------------------
   // The echo and the loudness are part of assets/song.mp3 itself, because iPhones
